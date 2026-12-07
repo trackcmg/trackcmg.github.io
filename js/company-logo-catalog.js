@@ -1,5 +1,6 @@
 // Public company identity assets, shared across both layouts. No portfolio data.
 export const COMPANY_LOGOS=[
+  {"id":"kaspi","name":"Kaspi.kz","tickers":["KSPI","KSPI.L","KSPI.IL","KSPI.KZ","KKS.F"],"names":["Kaspi","Kaspi KZ","Kaspi.kz JSC","Joint Stock Company Kaspi.kz","Kaspi.kz Joint Stock Company"],"file":"kaspi.svg","background":"#ffffff","sourceUrl":"https://kaspi.kz/img/Logo.svg"},
   {
     "id": "alpha-metallurgical",
     "name": "Alpha Metallurgical Resources",
