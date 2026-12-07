@@ -5,6 +5,7 @@ import {initLayout,authLayoutChanged} from './layout-bridge.js';
 //  app.js — Punto de entrada. Orquesta todos los módulos.
 // ============================================================
 import { loadData } from './storage.js';
+import { _authed } from './state.js';
 import { fetchDataFromCloud, updateSyncStatus } from './cloud.js';
 import { refreshPortfolio, renderPortfolio, renderHistory, toggleHoldingDetail } from './portfolio.js';
 import { renderTrades, toggleTradeDetail } from './trades.js';
@@ -122,6 +123,21 @@ async function _postAuthInit() {
   if (!_rfInterval) _rfInterval = setInterval(refreshPortfolio, 60000);
 }
 
+// Browsers suspend timers in the background. Refresh when returning to the app.
+let _resuming = false, _lastResumeAt = -Infinity;
+async function _resumePortfolio() {
+  if (!_authed || document.visibilityState !== 'visible' || navigator.onLine === false
+    || _resuming || Date.now() - _lastResumeAt < 5000) return;
+  _resuming = true;
+  _lastResumeAt = Date.now();
+  try {
+    let ok = false;
+    try { ok = await fetchDataFromCloud(); } catch (_) { /* Keep local data; still refresh prices. */ }
+    if (ok) renderAll();
+    await refreshPortfolio();
+  } finally { _resuming = false; }
+}
+
 // ── Handlers de Google Sign-In ────────────────────────────────
 async function _handleLogin(user, isNewLogin) {
   _hideLoginOverlay();
@@ -201,7 +217,7 @@ document.getElementById('benchmarkBtns')?.addEventListener('click', e => {
 // ── Listeners de botones de la barra superior ────────────────
 // btnLogout — Sign out
 document.getElementById('btnLogout')?.addEventListener('click', () => signOut());
-document.getElementById('btnRefresh')?.addEventListener('click', () => refreshPortfolio());
+document.getElementById('btnRefresh')?.addEventListener('click', () => refreshPortfolio(true));
 document.getElementById('btnImport')?.addEventListener('click', () => openImportModal());
 document.getElementById('btnAdmin')?.addEventListener('click', () => _applyEditMode(!_editMode));
 document.getElementById('btnAddHolding')?.addEventListener('click', () => doAction('addHolding'));
@@ -283,14 +299,9 @@ async function init() {
   // Configurar Google Sign-In: restaura sesión local o muestra el botón.
   initAuth(_handleLogin, _handleLogout);
 
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible') {
-      const ok = await fetchDataFromCloud();
-      if (ok) renderAll();
-    }
-  });
-
-  window.addEventListener('online', () => toast('Back online', 'ok'));
+  document.addEventListener('visibilitychange', _resumePortfolio);
+  window.addEventListener('focus', _resumePortfolio);
+  window.addEventListener('online', () => { toast('Back online', 'ok'); _resumePortfolio(); });
   window.addEventListener('offline', () => toast('Sin conexión — mostrando datos en caché', 'err'));
 }
 

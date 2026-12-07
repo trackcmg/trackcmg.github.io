@@ -35,6 +35,17 @@ async function swTests(){
   await w.dispatch('activate');assert.equal(w.claimed,1);assert.ok(w.stores.has('unrelated-cache'));assert.ok(w.stores.has(w.names.CACHE_STATIC));
   assert.ok(!w.stores.has(prefix+'static-'+A));assert.ok(!w.stores.has(prefix+'api-'+A));
   const n=w.requests.length;await w.ctx.cacheFirst(new Request('https://example.test/js/app.js'));assert.equal(w.requests.length,n,'same release remains cache-first');
+  for(const host of ['api.exchangerate-api.com','open.er-api.com']){
+    const request=new Request('https://'+host+'/v4/latest/EUR');
+    w.stores.get(w.names.CACHE_STATIC).set(request.url,new Response('old FX'));
+    let response;w.events.fetch({request,respondWith:p=>response=p});
+    assert.equal(await (await response).text(),'asset','FX bypasses a previously cached static response');
+    assert.equal(w.requests.at(-1).options.cache,'no-store');
+    const freshFetch=w.ctx.fetch;w.ctx.fetch=async()=>{throw Error('offline');};
+    w.events.fetch({request,respondWith:p=>response=p});
+    await assert.rejects(response,/offline/,'offline FX is handled explicitly by the portfolio, not disguised as a live API response');
+    w.ctx.fetch=freshFetch;
+  }
   let reply;w.events.message({data:{type:'APP_VERSION'},source:{postMessage:m=>reply=m}});assert.equal(reply.version,B);
   for(const options of [{fail:true},{mismatch:true}]){
     const broken=worker(B,options);broken.stores.set(prefix+'static-'+A,new Map());

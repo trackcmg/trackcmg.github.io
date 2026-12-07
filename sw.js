@@ -222,6 +222,12 @@ self.addEventListener('fetch', event => {
   // Ignorar peticiones chrome-extension o no-http
   if (!request.url.startsWith('http')) return;
 
+  // FX freshness is managed by portfolio.js, never by the static/offline cache.
+  if (['api.exchangerate-api.com', 'open.er-api.com'].includes(url.hostname)) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+
   if(request.destination==='image'&&url.protocol==='https:'&&ARTWORK_HOSTS.includes(url.hostname)){
     event.respondWith(artworkImage(request));return;
   }

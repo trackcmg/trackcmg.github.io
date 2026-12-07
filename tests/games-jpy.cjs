@@ -22,7 +22,7 @@ const root = path.resolve(__dirname, '..');
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => {
       if (route.request().url().startsWith('http://127.0.0.1:')) return route.continue();
-      if (route.request().url().includes('exchangerate-api.com')) return route.fulfill({json:{rates:{USD:1.1,CAD:1.5,GBP:0.85,JPY:160}}});
+      if (route.request().url().includes('exchangerate-api.com')) return route.fulfill({json:{base:'EUR',time_last_updated:Math.floor(Date.now()/1000),rates:{USD:1.1,CAD:1.5,GBP:0.85,JPY:160}}});
       return route.abort();
     });
     await page.addInitScript(() => {window.Chart = class {constructor(ctx, opts){this.data=opts.data;} destroy(){} update(){}};});
