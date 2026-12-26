@@ -1,4 +1,4 @@
-export const S={data:null,market:null,seed:null,guardAlert:null,extras:{favorites:[],progress:{},watchNotes:{}},ui:{page:'portfolio',shelf:'movies',mediaFilter:'all',mediaSort:'default',mediaQuery:'',mediaLimit:18,period:'all',goal:{monthly:500,rate:6,target:1000000},portfolioTab:'positions',broker:'all',positionSort:'value',positionView:'cards',watchSort:'distance',privacy:false,theme:'dark',language:'es',layout:'new',weekGoal:3,month:new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit'}).format(new Date()),favoriteOnly:false}};
+export const S={data:null,market:null,seed:null,extras:{favorites:[],progress:{},watchNotes:{}},ui:{page:'portfolio',shelf:'movies',mediaFilter:'all',mediaSort:'default',mediaQuery:'',mediaLimit:18,period:'all',goal:{monthly:500,rate:6,target:1000000},portfolioTab:'positions',broker:'all',privacy:false,theme:'dark',language:'es',layout:'new',weekGoal:3,month:new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit'}).format(new Date()),favoriteOnly:false}};
 const undo=[];
 const bridge=window.parent!==window?window.parent.TrackDashboardUI:null;
 let confirmed=null,pendingState=null;
@@ -27,7 +27,7 @@ export const favorite=(kind,x)=>S.extras.favorites.includes(key(kind,x));
 export const progress=(kind,x)=>S.extras.progress[key(kind,x)]||{};
 export function minutes(value){if(typeof value==='number')return value;const s=String(value||'').replace(',','.');const h=s.match(/(\d+(?:\.\d+)?)\s*h/i),m=s.match(/(\d+)\s*m/i);return h||m?(h?+h[1]*60:0)+(m?+m[1]:0):/^\d+$/.test(s.trim())?+s:0;}
 export function episodeCount(x){const parts=String(x.epsPerSeason||'').split(/[,/;+]/).map(s=>s.trim());if(!parts.length||parts.some(p=>!/^\d+$/.test(p)))return null;const n=parts.map(Number);return n.length===1?n[0]*(x.seasons||1):n.reduce((a,b)=>a+b,0);}
-export function status(kind,x){const p=progress(kind,x);if(kind==='games')return {Completed:'done',Playing:'active',Paused:'paused',Dropped:'dropped'}[x.status]||'pending';if(kind==='series'){if(['Entera','Finished'].includes(x.watched))return 'done';if(['Al día','Up to date'].includes(x.watched))return 'uptodate';if(x.watched?.trim())return x.wantFinish==='No'?'dropped':'active';return 'pending';}if(x.libraryStatus)return x.libraryStatus;if(p.status)return p.status;if(kind==='books')return x.myRating!=null?'done':'pending';if(kind==='movies')return x.myRating!=null||x.opinion?.trim()?'done':'pending';return 'pending';}
+export function status(kind,x){const p=progress(kind,x);if(kind==='games')return {Completed:'done',Playing:'active',Paused:'paused',Dropped:'dropped'}[x.status]||'pending';if(kind==='series'){if(['Entera','Finished'].includes(x.watched))return 'done';if(['Al día','Up to date'].includes(x.watched))return 'uptodate';if(x.watched?.trim())return x.wantFinish==='No'?'dropped':'active';return 'pending';}if(x.libraryStatus)return x.libraryStatus;if(p.status)return p.status;if(kind==='books')return x.myRating!=null?'done':'pending';if(kind==='movies')return x.myRating!=null||x.opinion?.trim()?'done':'pending';if(kind==='games')return {Completed:'done',Playing:'active',Paused:'paused',Dropped:'dropped'}[x.status]||'pending';if(['Entera','Finished'].includes(x.watched))return 'done';if(['Al día','Up to date'].includes(x.watched))return 'uptodate';if(x.watched?.trim())return x.wantFinish==='No'?'dropped':'active';return 'pending';}
 export const statusLabel=s=>({done:'Completado',pending:'Pendiente',active:'En curso',uptodate:'Al día',paused:'En pausa',dropped:'Abandonado'}[s]||s);
 export function done(kind,x){return ['done','uptodate'].includes(status(kind,x));}
 export function cover(x){if(x.artworkOverride)return x.artwork?.localUrl?'../'+x.artwork.localUrl:x.artwork?.url||'';if(S.profile?.brand==='Track MRP'&&norm(x.title)==='hades')return '../icons/covers/hades.jpg';if(S.profile?.brand==='Track CMG'&&norm(x.title).includes('little book of valuation'))return '../icons/covers/the-little-book-of-valuation.jpg';return x.artwork?.localUrl?'../'+x.artwork.localUrl:x.artwork?.url||'';}
@@ -45,13 +45,12 @@ function hydrate(payload){
  S.seed=structuredClone(S.data);S.market=payload.market;S.rates=payload.rates||{EUR:1};S.capabilities=payload.capabilities||{};
  S.extras={favorites:[],progress:{},watchNotes:{},templates:[],...structuredClone(payload.data.dashboardExtras||{})};
  S.ui.weekGoal=S.extras.weekGoal||3;S.ui.language=S.data.preferences?.language||'es';S.ui.theme=S.data.preferences?.theme||'dark';
- S.syncInfo=payload.syncInfo;S.guardAlert=payload.guardAlert||null;S.sync=payload.sync;S.canEdit=payload.canEdit;S.profile={brand:payload.brand,user:payload.user};
+ S.syncInfo=payload.syncInfo;S.sync=payload.sync;S.canEdit=payload.canEdit;S.profile={brand:payload.brand,user:payload.user};
  translationState.preferences={language:S.ui.language,theme:S.ui.theme};
  confirmed=structuredClone(payload.data);document.documentElement.dataset.theme=S.ui.theme;
 }
 export function saveSettings(){
  try{localStorage.setItem('dashboard_view_privacy',JSON.stringify(S.ui.privacy));}catch{}
- try{localStorage.setItem('dashboard_view_pos_mode',S.ui.positionView);}catch{}
  const p=confirmed.preferences||{};
  if(p.theme!==S.ui.theme||p.language!==S.ui.language)bridge.preferences({theme:S.ui.theme,language:S.ui.language});
  if((S.extras.weekGoal||3)!==S.ui.weekGoal)commit('Objetivo actualizado',()=>S.extras.weekGoal=S.ui.weekGoal);
@@ -87,20 +86,17 @@ export function toggleFavorite(kind,index){const x=S.data[kind][index],k=key(kin
 export function totals(){const d=S.data;return {books:d.books.filter(x=>done('books',x)).length,movies:d.movies.filter(x=>done('movies',x)).length,games:d.games.filter(x=>done('games',x)).length,pages:d.books.reduce((s,x)=>s+(done('books',x)?x.pages||0:progress('books',x).amount||0),0),pagesLeft:d.books.reduce((s,x)=>s+Math.max(0,(x.pages||0)-(done('books',x)?x.pages||0:progress('books',x).amount||0)),0),gameHours:d.games.reduce((s,x)=>s+(x.hours||0),0)};}
 export async function init(){
  if(!bridge)throw Error('Abre esta vista desde Ajustes en tu dashboard.');
- hydrate(bridge.read());
- try{S.ui.privacy=JSON.parse(localStorage.getItem('dashboard_view_privacy')||'false')===true;}catch{S.ui.privacy=false;}
- try{const pv=localStorage.getItem('dashboard_view_pos_mode');if(pv==='cards'||pv==='table')S.ui.positionView=pv;}catch{}
+ hydrate(bridge.read());S.ui.privacy=false;
  initI18n();document.addEventListener('view-rendered',translateUI);
  const flush=()=>setTimeout(()=>{if(pendingState&&!committing&&!document.querySelector('dialog[open], input:focus, textarea:focus, select:focus')){const latest=pendingState;pendingState=null;window.dispatchEvent(new CustomEvent('dashboard-state',{detail:latest}));}},0);
  document.addEventListener('focusout',flush);document.addEventListener('dashboard-edit-closed',flush);
  window.addEventListener('dashboard-state',e=>{
-  pendingState=null;S.sync=e.detail.sync;S.syncInfo=e.detail.syncInfo;S.guardAlert=e.detail.guardAlert||null;S.canEdit=e.detail.canEdit;updateSyncIndicators();
+  pendingState=null;S.sync=e.detail.sync;S.syncInfo=e.detail.syncInfo;S.canEdit=e.detail.canEdit;updateSyncIndicators();
   const dataChanged=!same(confirmed,e.detail.data),marketChanged=!same(S.market,e.detail.market);
   if(committing||document.querySelector('dialog[open], textarea:focus, select:focus')){pendingState=e.detail;return;}
   if(document.querySelector('input:focus')&&dataChanged){pendingState=e.detail;return;}
   if(dataChanged||marketChanged){
-   hydrate(e.detail);
-   document.dispatchEvent(new CustomEvent(dataChanged?'lab-change':'lab-market-change',{detail:''}));
+   hydrate(e.detail);document.dispatchEvent(new CustomEvent(dataChanged?'lab-change':'lab-market-change',{detail:''}));
   }
   updateSyncIndicators();
  });
