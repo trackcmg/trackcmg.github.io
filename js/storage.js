@@ -5,6 +5,24 @@ import { lifeDefaults } from './life-schema.js';
 import { FALLBACK } from './config.js';
 import { D, isFallbackState } from './state.js';
 
+const CORE_KEYS = new Set([
+  'schemaVersion', 'dashboardExtras', 'trainingInitialized', 'preferences',
+  'workouts', 'activities', 'holdings', 'cash', 'totalInvested',
+  'closedTrades', 'history', 'gym', 'books', 'movies', 'series',
+  'games', 'brokers', 'watchlist'
+]);
+const GUARDED_LISTS = ['watchlist', 'brokers', 'games', 'workouts', 'books', 'movies', 'series', 'holdings', 'closedTrades'];
+const SNAPSHOT_KEY = 'db_data_snapshots_v1';
+const MAX_SNAPSHOTS = 5;
+const MIN_SNAPSHOT_GAP_MS = 10 * 60 * 1000;
+
+let _extraFields = {};
+let _dataGuardAlert = null;
+let _lastSnapshotAt = 0;
+
+export function getDataGuardAlert() { return _dataGuardAlert; }
+export function clearDataGuardAlert() { _dataGuardAlert = null; }
+
 // Convierte el campo dividends de array legacy a número
 export function _migrateDivs(arr) {
   if (!arr) return arr;
@@ -43,41 +61,139 @@ export function _mergeHistory(local, remote) {
   return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export function dataCounts(obj) {
+  const counts = {};
+  for (const k of [...GUARDED_LISTS, 'history', 'gym']) {
+    counts[k] = Array.isArray(obj?.[k]) ? obj[k].length : 0;
+  }
+  return counts;
+}
+
+export function detectPartialWipe(localObj, remoteObj) {
+  if (!localObj || !remoteObj) return { wiped: [], missing: [] };
+  const missing = [];
+  const wiped = [];
+  const oldSchema = remoteObj.schemaVersion == null
+    || (localObj.trainingInitialized === true && remoteObj.trainingInitialized === false);
+  for (const k of ['watchlist', 'brokers', 'games', 'workouts']) {
+    const localLen = Array.isArray(localObj[k]) ? localObj[k].length : 0;
+    if (!localLen) continue;
+    if (remoteObj[k] === undefined) {
+      missing.push(k);
+    } else if (Array.isArray(remoteObj[k]) && remoteObj[k].length === 0) {
+      wiped.push(k);
+    }
+  }
+  for (const k of ['books', 'movies', 'series', 'holdings', 'closedTrades']) {
+    const localLen = Array.isArray(localObj[k]) ? localObj[k].length : 0;
+    if (localLen >= 2 && Array.isArray(remoteObj[k]) && remoteObj[k].length === 0) {
+      wiped.push(k);
+    }
+  }
+  // Treat as a regression if an older schema omitted keys, or if 2+ populated collections vanished simultaneously.
+  const suspicious = missing.length > 0 || (oldSchema && wiped.length > 0) || wiped.length >= 2;
+  return { suspicious, missing, wiped: suspicious ? [...new Set([...missing, ...wiped])] : [] };
+}
+
+export function recordLocalSnapshot(reason = 'auto', dataObj = null) {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    const snapshotData = dataObj || buildDataObj();
+    if (!snapshotData || (!snapshotData.holdings?.length && !snapshotData.books?.length && !snapshotData.history?.length)) return false;
+    const now = Date.now();
+    if (reason === 'auto' && now - _lastSnapshotAt < MIN_SNAPSHOT_GAP_MS) return false;
+    const list = getLocalSnapshots();
+    const counts = dataCounts(snapshotData);
+    const sig = JSON.stringify({ counts, cash: snapshotData.cash, inv: snapshotData.totalInvested, last: snapshotData.history?.at?.(-1)?.date });
+    if (reason === 'auto' && list[0]?.sig === sig) { _lastSnapshotAt = now; return false; }
+    const entry = { id: `${now}-${Math.random().toString(36).slice(2, 7)}`, at: new Date(now).toISOString(), reason, counts, sig, data: snapshotData };
+    const next = [entry, ...list].slice(0, MAX_SNAPSHOTS);
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(next));
+    _lastSnapshotAt = now;
+    return true;
+  } catch (_) {
+    // Quota pressure: drop oldest snapshots and retry once with 2 entries.
+    try {
+      const list = getLocalSnapshots().slice(0, 1);
+      const snapshotData = dataObj || buildDataObj();
+      const entry = { id: String(Date.now()), at: new Date().toISOString(), reason, counts: dataCounts(snapshotData), data: snapshotData };
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify([entry, ...list]));
+      return true;
+    } catch (_) { return false; }
+  }
+}
+
+export function getLocalSnapshots() {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(s => s && s.data && typeof s.data === 'object') : [];
+  } catch (_) { return []; }
+}
+
 // Hidrata el objeto D desde un objeto fuente (localStorage o GAS)
 export function loadDataFromObj(obj, merge) {
-  D.holdings     = _migrateDivs(obj.holdings     || FALLBACK.holdings);
-  D.cash         = obj.cash         ?? FALLBACK.cash;
+  if (!obj || typeof obj !== 'object') return;
+  let rescued = [];
+  if (merge) {
+    const check = detectPartialWipe(D, obj);
+    if (check.suspicious && check.wiped.length) {
+      recordLocalSnapshot('pre-cloud-rescue');
+      rescued = check.wiped;
+      _dataGuardAlert = {
+        at: new Date().toISOString(),
+        fields: rescued,
+        message: `Se protegieron localmente (${rescued.join(', ')}) porque la copia remota venía incompleta.`
+      };
+    }
+  }
+  const keepLocal = field => merge && rescued.includes(field) && Array.isArray(D[field]) && D[field].length > 0;
+
+  // Preserve any unknown future keys so older builds never strip them.
+  const extras = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!CORE_KEYS.has(k)) extras[k] = v;
+  }
+  _extraFields = merge ? { ..._extraFields, ...extras } : extras;
+
+  D.holdings      = keepLocal('holdings') ? D.holdings : _migrateDivs(obj.holdings || FALLBACK.holdings);
+  D.cash          = obj.cash ?? FALLBACK.cash;
   D.totalInvested = obj.totalInvested ?? FALLBACK.totalInvested;
-  D.closedTrades  = _migrateDivs(obj.closedTrades || FALLBACK.closedTrades);
+  D.closedTrades  = keepLocal('closedTrades') ? D.closedTrades : _migrateDivs(obj.closedTrades || FALLBACK.closedTrades);
   if (merge) D.history = _mergeHistory(D.history, obj.history || []);
-  else        D.history = obj.history || FALLBACK.history || [];
+  else       D.history = obj.history || FALLBACK.history || [];
   D.gym       = obj.gym       || FALLBACK.gym;
-  D.books     = obj.books     || FALLBACK.books;
-  D.movies    = obj.movies    || FALLBACK.movies;
-  D.series    = obj.series    || FALLBACK.series;
-  D.games = obj.games ?? D.games ?? [];
-  D.watchlist = obj.watchlist || FALLBACK.watchlist;
-  D.brokers = obj.brokers ?? D.brokers ?? [];
-  Object.assign(D, lifeDefaults(obj, D));
+  D.books     = keepLocal('books') ? D.books : (obj.books || FALLBACK.books);
+  D.movies    = keepLocal('movies') ? D.movies : (obj.movies || FALLBACK.movies);
+  D.series    = keepLocal('series') ? D.series : (obj.series || FALLBACK.series);
+  D.games     = keepLocal('games') ? D.games : (obj.games ?? D.games ?? []);
+  D.watchlist = keepLocal('watchlist') ? D.watchlist : (obj.watchlist ?? (merge ? D.watchlist : undefined) ?? FALLBACK.watchlist);
+  D.brokers   = keepLocal('brokers') ? D.brokers : (obj.brokers ?? D.brokers ?? []);
+  const lifeObj = keepLocal('workouts')
+    ? { ...obj, workouts: D.workouts, trainingInitialized: D.trainingInitialized || obj.trainingInitialized }
+    : obj;
+  Object.assign(D, lifeDefaults(lifeObj, D));
   document.dispatchEvent(new Event('data-loaded'));
 }
 
 // Serializa D a un objeto plano para guardar/enviar
 export function buildDataObj() {
   return {
+    ..._extraFields,
     ...lifeDefaults(D),
-    holdings:     D.holdings,
-    cash:         D.cash,
+    holdings:      D.holdings,
+    cash:          D.cash,
     totalInvested: D.totalInvested,
     closedTrades:  D.closedTrades,
-    history:      D.history,
-    gym:          D.gym,
-    books:        D.books,
-    movies:       D.movies,
-    series:       D.series,
-    games:        D.games || [],
-    brokers:      D.brokers || [],
-    watchlist:    D.watchlist
+    history:       D.history,
+    gym:           D.gym,
+    books:         D.books,
+    movies:        D.movies,
+    series:        D.series,
+    games:         D.games || [],
+    brokers:       D.brokers || [],
+    watchlist:     D.watchlist
   };
 }
 
@@ -109,7 +225,9 @@ export function saveLocal() {
     } catch (_) { /* lectura puede fallar en modo privado */ }
   }
   try {
-    localStorage.setItem('db_data', JSON.stringify(buildDataObj()));
+    const obj = buildDataObj();
+    localStorage.setItem('db_data', JSON.stringify(obj));
+    recordLocalSnapshot('auto', obj);
   } catch (e) {
     console.warn('saveLocal: error escribiendo localStorage', e);
   }
@@ -119,7 +237,7 @@ export function saveLocal() {
 export function updateSyncStatus(state) {
   const el = document.getElementById('syncStatus');
   if (!el) return;
-  el.dataset.syncState=state;
+  el.dataset.syncState = state;
   if (state === 'ok') {
     el.dataset.syncedAt = new Date().toISOString();
     el.textContent = 'Synced';

@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   new URL('new/closed-trades.js', APP_BASE).href,
   new URL('js/trade-model.js', APP_BASE).href,
   new URL('new/editors.css', APP_BASE).href,
+  new URL('new/modern.css', APP_BASE).href,
   new URL('new/data-tools.js', APP_BASE).href,
   new URL('new/media-editor.js', APP_BASE).href,
   new URL('new/editors.js', APP_BASE).href,
@@ -233,6 +234,12 @@ self.addEventListener('fetch', event => {
   }
   // Searches never go in the app shell or thumbnail cache.
   if (['en.wikipedia.org','es.wikipedia.org','openlibrary.org','covers.openlibrary.org','upload.wikimedia.org','thumb.wikimedia.org','api.tvmaze.com','static.tvmaze.com'].includes(url.hostname)) return;
+
+  // Live quote proxy requests (?url=...) must NEVER fall back to stale SW cache.
+  if (url.hostname.includes('script.google.com') && url.searchParams.has('url')) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
 
   // ── Network-First para APIs (GAS, fuentes de Google)
   if (API_HOSTS.some(h => url.hostname.includes(h))) {

@@ -135,6 +135,7 @@ async function _resumePortfolio() {
     try { ok = await fetchDataFromCloud(); } catch (_) { /* Keep local data; still refresh prices. */ }
     if (ok) renderAll();
     await refreshPortfolio();
+    if (typeof refreshWatchlist === 'function' && ((typeof _activeTab !== 'undefined' && _activeTab === 'watchlist') || document.body?.classList?.contains('new-layout-active'))) refreshWatchlist();
   } finally { _resuming = false; }
 }
 
@@ -217,7 +218,7 @@ document.getElementById('benchmarkBtns')?.addEventListener('click', e => {
 // ── Listeners de botones de la barra superior ────────────────
 // btnLogout — Sign out
 document.getElementById('btnLogout')?.addEventListener('click', () => signOut());
-document.getElementById('btnRefresh')?.addEventListener('click', () => refreshPortfolio(true));
+document.getElementById('btnRefresh')?.addEventListener('click', () => { refreshPortfolio(true); if (_activeTab === 'watchlist') refreshWatchlist({ force: true }); });
 document.getElementById('btnImport')?.addEventListener('click', () => openImportModal());
 document.getElementById('btnAdmin')?.addEventListener('click', () => _applyEditMode(!_editMode));
 document.getElementById('btnAddHolding')?.addEventListener('click', () => doAction('addHolding'));

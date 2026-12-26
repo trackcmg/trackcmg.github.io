@@ -1,16 +1,58 @@
-import {S,TODAY,num,esc,date,muscles,palette,commit} from './core.js';import {icon} from './icons.js';import {btn,pageHead,sectionHead,modal,closeModal,empty} from './ui.js';
+import {S,TODAY,num,esc,date,muscles,palette,commit} from './core.js';import {icon} from './icons.js';import {btn,pageHead,sectionHead,modal,closeModal,guardBanner} from './ui.js';
 const sessionSets=w=>Object.values(w.sets||{}).reduce((s,n)=>s+n,0);
 const activity=w=>w.mode==='gym'?'Gimnasio':S.data.activities.find(a=>a.id===w.activityId)?.name||'Actividad';
-export function gym(){const workouts=[...S.data.workouts].sort((a,b)=>b.date.localeCompare(a.date)),rows=workouts.filter(w=>w.date.startsWith(S.ui.month)),volumes=Object.keys(muscles).map(m=>({id:m,label:muscles[m],sets:rows.reduce((sum,w)=>sum+(w.sets?.[m]||0),0),last:workouts.find(w=>w.muscles.includes(m))?.date})),max=Math.max(...volumes.map(x=>x.sets),1),selected=S.ui.muscleFilter;
+
+function calcStreak(workouts,goal){
+ if(!workouts.length||!goal)return 0;
+ const weekKey=ds=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+ const counts=new Map();for(const w of workouts){const k=weekKey(w.date);counts.set(k,(counts.get(k)||0)+1);}
+ const cur=new Date(TODAY+'T12:00:00');cur.setDate(cur.getDate()-((cur.getDay()+6)%7));
+ let streak=0;
+ const thisKey=cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0')+'-'+String(cur.getDate()).padStart(2,'0');
+ if((counts.get(thisKey)||0)>=goal)streak++;
+ for(let i=1;i<104;i++){
+  cur.setDate(cur.getDate()-7);
+  const k=cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0')+'-'+String(cur.getDate()).padStart(2,'0');
+  if((counts.get(k)||0)>=goal)streak++;else break;
+ }
+ return streak;
+}
+
+function weightTrendSvg(rows){
+ const pts=rows.filter(r=>Number.isFinite(r.weight));
+ if(pts.length<2)return '';
+ const W=560,H=130,L=36,R=14,T=16,B=24,pw=W-L-R,ph=H-T-B;
+ const vals=pts.map(p=>p.weight),min=Math.min(...vals)-0.8,max=Math.max(...vals)+0.8,span=max-min||1;
+ const x=i=>L+i/Math.max(1,pts.length-1)*pw,y=v=>T+(max-v)/span*ph;
+ const path=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.weight).toFixed(1)}`).join(' ');
+ const area=path+` L${x(pts.length-1).toFixed(1)},${H-B} L${L},${H-B}Z`;
+ const ticks=[min,min+span/2,max].map(v=>`<line class="chart-grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="chart-axis" x="${L-6}" y="${y(v)+3}" text-anchor="end">${num(v,1)}</text>`).join('');
+ const dots=pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.weight).toFixed(1)}" r="3.2" fill="var(--green)"><title>${esc(date(p.date)+': '+num(p.weight,2)+' kg'+(p.bf!=null?' · '+num(p.bf,1)+'%':''))}</title></circle>`).join('');
+ return `<div class="weight-trend-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución del peso"><defs><linearGradient id="wt-grad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--green)" stop-opacity=".24"/><stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>${ticks}<path d="${area}" fill="url(#wt-grad)"/><path d="${path}" fill="none" stroke="var(--green)" stroke-width="2.4" stroke-linejoin="round"/>${dots}<text class="chart-axis" x="${L}" y="${H-5}">${esc(date(pts[0].date,{month:'short',year:'2-digit'}))}</text><text class="chart-axis" x="${W-R}" y="${H-5}" text-anchor="end">${esc(date(pts.at(-1).date,{month:'short',year:'2-digit'}))}</text></svg></div>`;
+}
+
+export function gym(){
+ const workouts=[...S.data.workouts].sort((a,b)=>b.date.localeCompare(a.date)),rows=workouts.filter(w=>w.date.startsWith(S.ui.month));
+ const volumes=Object.keys(muscles).map(m=>({id:m,label:muscles[m],sets:rows.reduce((sum,w)=>sum+(w.sets?.[m]||0),0),last:workouts.find(w=>w.muscles.includes(m))?.date}));
+ const max=Math.max(...volumes.map(x=>x.sets),1),selected=S.ui.muscleFilter;
  const first=S.ui.month+'-01',offset=(new Date(first+'T12:00:00').getDay()+6)%7,days=new Date(+S.ui.month.slice(0,4),+S.ui.month.slice(5),0).getDate(),last=workouts[0];
- return `${pageHead('GIMNASIO','Gimnasio','',btn(icon('plus',17)+' Registrar sesión','workout','','primary'))}
- <div class="training-hero panel"><div><span class="eyebrow">REGISTRO</span><h2>${workouts.length} ${workouts.length===1?'sesión':'sesiones'}</h2><p>Último entrenamiento: ${last?date(last.date,{day:'numeric',month:'long'}):'todavía por registrar'}.</p><div class="training-shortcuts">${btn(icon('undo',17)+' Repetir la última sesión','repeat-workout','','primary')}${btn(icon('calendar',17)+' Registrar otro día','workout','','ghost')}${btn('Actividades y rutinas','life-manager','','ghost')}</div></div><div class="training-hero-stats"><div><b>${rows.length}</b><span>sesiones en ${date(first,{month:'long'})}</span></div><div><b>${rows.reduce((s,w)=>s+sessionSets(w),0)}</b><span>series registradas este mes</span></div><div><b>${new Set(rows.map(w=>w.date)).size}</b><span>días activos este mes</span></div></div></div>
+ const streak=calcStreak(workouts,S.ui.weekGoal);
+ const recent=workouts.slice(0,5);
+ return `${guardBanner()}${pageHead('GIMNASIO','Gimnasio','',btn(icon('plus',17)+' Registrar sesión','workout','','primary'))}
+ <div class="training-hero panel"><div><span class="eyebrow">REGISTRO</span><h2>${workouts.length} ${workouts.length===1?'sesión':'sesiones'}</h2><p>Último entrenamiento: ${last?date(last.date,{day:'numeric',month:'long'}):'todavía por registrar'}.</p><div class="training-shortcuts">${btn(icon('undo',17)+' Repetir la última sesión','repeat-workout','','primary')}${btn(icon('calendar',17)+' Registrar otro día','workout','','ghost')}${btn('Actividades y rutinas','life-manager','','ghost')}</div></div><div class="training-hero-stats"><div><b>${rows.length}</b><span>sesiones en ${date(first,{month:'long'})}</span></div><div><b>${rows.reduce((s,w)=>s+sessionSets(w),0)}</b><span>series registradas este mes</span></div><div><b class="${streak?'positive':''}">${streak}</b><span>semanas de racha</span></div></div></div>
  ${(S.extras.templates||[]).length?`<div class="routine-strip"><span class="eyebrow">MIS RUTINAS</span>${S.extras.templates.map((t,i)=>btn(icon('play',15)+' '+esc(t.name),'load-routine',`data-index="${i}"`)).join('')}</div>`:''}
  <div class="training-grid"><section class="panel">${sectionHead('Calendario','Toca un día para registrar o revisar.',`<div class="month-control">${btn('‹','gym-month','data-delta="-1"','icon-btn')}<b>${date(first,{month:'long',year:'numeric'})}</b>${btn('›','gym-month',`data-delta="1" ${S.ui.month>=TODAY.slice(0,7)?'disabled':''}`,'icon-btn')}</div>`)}<div class="gym-calendar">${['L','M','X','J','V','S','D'].map(l=>`<span>${l}</span>`).join('')}${'<i></i>'.repeat(offset)}${Array.from({length:days},(_,i)=>{const ds=S.ui.month+'-'+String(i+1).padStart(2,'0'),day=workouts.filter(w=>w.date===ds),visible=day.filter(w=>!selected||w.muscles.includes(selected)),count=visible.reduce((sum,w)=>sum+(selected?w.sets?.[selected]||0:sessionSets(w)),0);return `<button class="${day.length?'has-session':''} ${selected&&day.length&&!visible.length?'dim':''} ${ds===TODAY?'today':''}" data-action="gym-day" data-date="${ds}" ${ds>TODAY?'disabled':''} aria-label="${date(ds,{day:'numeric',month:'long'})}: ${day.length} sesiones"><b>${i+1}</b><small>${visible.length?count+' series':''}</small><i></i></button>`;}).join('')}</div><div class="calendar-legend"><i class="dot" style="background:var(--green)"></i> Entrenamiento registrado <span class="muted">${rows.length} este mes</span></div></section>
  <section class="panel">${sectionHead('Series por grupo muscular','')}${selected?btn('Quitar filtro ×','muscle','data-muscle=""','small ghost'):''}<div class="muscle-volume">${volumes.map((v,i)=>`<button class="${selected===v.id?'selected':''} ${selected&&selected!==v.id?'dim':''}" data-action="muscle" data-muscle="${v.id}"><span>${v.label}<small>${v.last?'Última: '+date(v.last):'Sin registrar'}</small></span><i><b style="width:${v.sets/max*100}%;background:${palette[i%palette.length]}"></b></i><strong>${v.sets}<small data-no-i18n>${S.ui.language==='en'?'sets':'series'}</small></strong></button>`).join('')}</div></section></div>
+ ${recent.length?`<section class="panel recent-sessions-panel">${sectionHead('Últimas sesiones','Pulsa una sesión para editarla o ver el detalle.')}<div class="recent-sessions">${recent.map(w=>`<button type="button" class="recent-session-row" data-action="workout" data-id="${w.id}"><span class="rs-date"><b>${Number(w.date.slice(-2))}</b><small>${date(w.date,{month:'short'})}</small></span><span class="rs-body"><b>${esc(activity(w))}</b><small>${w.muscles.map(m=>muscles[m]+(w.sets?.[m]?' · '+w.sets[m]:'')).join(' · ')||'Sin grupos'}</small></span><span class="rs-sets"><b>${sessionSets(w)}</b><small>series</small></span>${icon('chevron',16)}</button>`).join('')}</div></section>`:''}
  ${measurementsView()}`;
 }
-function measurementsView(){const rows=[...S.data.gym].sort((a,b)=>a.date.localeCompare(b.date)),last=[...rows].reverse().find(w=>w.weight!=null);return `<details class="panel weight-panel" ${S.ui.weightOpen?'open':''}><summary><span>${icon('chart',19)} Peso y medidas</span><small>${rows.length}</small>${icon('chevron',17)}</summary><div class="measurement-actions">${btn(icon('plus',16)+' Añadir registro','measurement','','primary')}</div><div class="weight-body"><div><span class="muted">Último peso registrado</span><h2>${last?num(last.weight,2):'—'} <small>kg</small></h2><p>${last?date(last.date,{day:'numeric',month:'long',year:'numeric'}):''}</p></div><div class="weight-values">${rows.slice(-6).reverse().map(w=>`<button data-action="measurement" data-date="${w.date}" aria-label="${date(w.date)}"><span>${date(w.date)}</span><b>${w.weight==null?'—':num(w.weight,2)+' kg'}</b><small>${w.bf==null?'—':num(w.bf,1)+'% grasa'}</small>${icon('edit',13)}</button>`).join('')}</div></div></details>`;}
+
+function measurementsView(){
+ const rows=[...S.data.gym].sort((a,b)=>a.date.localeCompare(b.date)),last=[...rows].reverse().find(w=>w.weight!=null),prev=[...rows].reverse().filter(w=>w.weight!=null)[1];
+ const diff=last&&prev?last.weight-prev.weight:null;
+ return `<details class="panel weight-panel" ${S.ui.weightOpen?'open':''}><summary><span>${icon('chart',19)} Peso y medidas</span><small>${rows.length}</small>${icon('chevron',17)}</summary><div class="measurement-actions">${btn(icon('plus',16)+' Añadir registro','measurement','','primary')}</div>${weightTrendSvg(rows)}<div class="weight-body"><div><span class="muted">Último peso registrado</span><h2>${last?num(last.weight,2):'—'} <small>kg</small></h2><p>${last?date(last.date,{day:'numeric',month:'long',year:'numeric'}):''}${diff!=null?` · <span class="${diff<=0?'positive':'negative'}">${diff>0?'+':''}${num(diff,2)} kg</span>`:''}</p></div><div class="weight-values">${rows.slice(-6).reverse().map(w=>`<button data-action="measurement" data-date="${w.date}" aria-label="${date(w.date)}"><span>${date(w.date)}</span><b>${w.weight==null?'—':num(w.weight,2)+' kg'}</b><small>${w.bf==null?'—':num(w.bf,1)+'% grasa'}</small>${icon('edit',13)}</button>`).join('')}</div></div></details>`;
+}
+
 export function openMeasurement(ds=TODAY){
  const old=S.data.gym.find(w=>w.date===ds),d=modal(`<span class="eyebrow">PESO Y MEDIDAS</span><h2>${old?'Editar registro':'Añadir registro'}</h2><form id="measurementForm"><label class="form-field">Fecha<input name="date" type="date" required max="${TODAY}" value="${ds}"></label><div class="form-two"><label class="form-field">Peso (kg)<input name="weight" type="number" inputmode="decimal" step="0.1" min="0.1" max="1000" value="${old?.weight??''}"></label><label class="form-field">Grasa corporal (%)<input name="bf" type="number" inputmode="decimal" step="0.1" min="0" max="99.9" value="${old?.bf??''}"></label></div><p class="form-error" id="measurementError" role="alert"></p><div class="modal-actions">${old?btn('Eliminar registro','remove-measurement',`data-date="${old.date}"`,'danger ghost'):''}${btn('Cancelar','close','','ghost')}<button class="btn primary" type="submit">Guardar</button></div></form>`);
  d.querySelector('[name=date]').onchange=e=>{if(old)return;const entry=S.data.gym.find(w=>w.date===e.target.value);d.querySelector('[name=weight]').value=entry?.weight??'';d.querySelector('[name=bf]').value=entry?.bf??'';};

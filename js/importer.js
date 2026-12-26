@@ -169,7 +169,7 @@ async function _apply() {
   renderPortfolio(); renderHistory(); renderTrades(); renderGym();
   renderGames(); renderBooks(); renderMovies(); renderSeries(); renderAnalytics(); renderWatchlist();
 
-  const ok = await saveAndSync();
+  const ok = await saveAndSync({ force: true });
   toast(ok ? 'Datos importados y sincronizados' : 'Importado en local — sync pendiente', ok ? 'ok' : 'err');
   _pending = null;
 }

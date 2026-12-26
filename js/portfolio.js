@@ -65,16 +65,17 @@ async function fetchJson(url, timeout = 12000, options = {}) {
   } finally { clearTimeout(timer); }
 }
 async function pFetch(u) {
-  return fetchJson(`${PROXY_URL}?url=${encodeURIComponent(u)}`);
+  return fetchJson(`${PROXY_URL}?url=${encodeURIComponent(u)}&_t=${Date.now()}`, 14000, { cache: 'no-store' });
 }
 
 export async function fetchStock(tk) {
-  const d = await pFetch(`https://query1.finance.yahoo.com/v8/finance/chart/${tk}?range=1d&interval=5m`);
+  const d = await pFetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(tk)}?range=1d&interval=5m`);
   const result = d.chart.result[0], m = result.meta, q = result.indicators.quote[0];
   let price = m.regularMarketPrice, prev = m.chartPreviousClose || m.previousClose;
   if (!Number.isFinite(price) || price <= 0) throw new Error('Invalid quote');
   let cls = q.close || [], his = (q.high || []).filter(v => v != null), los = (q.low || []).filter(v => v != null);
-  if (['GBp', 'GBX', 'GBx'].includes(m.currency)) {
+  const isPence = ['GBp', 'GBX', 'GBx'].includes(m.currency);
+  if (isPence) {
     price /= 100; prev /= 100;
     cls = cls.map(v => v != null ? v / 100 : null);
     his = his.map(v => v / 100);
@@ -82,12 +83,14 @@ export async function fetchStock(tk) {
   }
   return {
     ticker: tk, price, prev,
+    currency: isPence ? 'GBP' : m.currency,
+    updatedAt: Date.now(),
     high: his.length ? Math.max(...his) : price,
     low: los.length ? Math.min(...los) : price,
     ts: (result.timestamp || []).map(t => new Date(t * 1000)),
     cls,
-    wk52High: isFinite(m.fiftyTwoWeekHigh) ? (m.currency && ['GBp','GBX','GBx'].includes(m.currency) ? m.fiftyTwoWeekHigh / 100 : m.fiftyTwoWeekHigh) : null,
-    wk52Low:  isFinite(m.fiftyTwoWeekLow)  ? (m.currency && ['GBp','GBX','GBx'].includes(m.currency) ? m.fiftyTwoWeekLow  / 100 : m.fiftyTwoWeekLow)  : null,
+    wk52High: isFinite(m.fiftyTwoWeekHigh) ? (isPence ? m.fiftyTwoWeekHigh / 100 : m.fiftyTwoWeekHigh) : null,
+    wk52Low:  isFinite(m.fiftyTwoWeekLow)  ? (isPence ? m.fiftyTwoWeekLow  / 100 : m.fiftyTwoWeekLow)  : null,
     _stale: !isFinite(price)
   };
 }

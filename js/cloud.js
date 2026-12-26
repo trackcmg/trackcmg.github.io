@@ -8,10 +8,38 @@
 // ============================================================
 import { PROXY_URL } from './config.js';
 import { toast } from './utils.js';
-import { loadDataFromObj, buildDataObj, saveLocal, updateSyncStatus } from './storage.js';
+import { loadDataFromObj, buildDataObj, saveLocal, updateSyncStatus, dataCounts, getDataGuardAlert } from './storage.js';
 import { getSessionToken, onUnauthorizedFromServer } from './auth.js';
 import { isFallbackState } from './state.js';
 export { updateSyncStatus };
+
+const GUARD_KEY = 'db_cloud_guard_v1';
+let _lastKnownCounts = null;
+try {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem(GUARD_KEY);
+    if (saved) _lastKnownCounts = JSON.parse(saved);
+  }
+} catch (_) {}
+
+function _rememberCounts(obj) {
+  if (typeof dataCounts !== 'function') return;
+  const counts = dataCounts(obj);
+  _lastKnownCounts = counts;
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(GUARD_KEY, JSON.stringify(counts)); } catch (_) {}
+}
+
+function _isSuspiciousDrop(nextObj) {
+  if (!_lastKnownCounts || typeof dataCounts !== 'function') return [];
+  const next = dataCounts(nextObj);
+  const dropped = [];
+  for (const k of ['watchlist', 'brokers', 'games', 'workouts', 'books', 'movies', 'series', 'holdings']) {
+    const prevCount = _lastKnownCounts[k] || 0;
+    const minPrev = k === 'brokers' ? 1 : 2;
+    if (prevCount >= minPrev && next[k] === 0) dropped.push(k);
+  }
+  return dropped.length >= 2 ? dropped : [];
+}
 
 // ── ¿Es vacío/fallback este payload remoto? ─────────────────
 // Útil para detectar respuestas de cloud que sobreescribirían
@@ -36,7 +64,7 @@ async function _loadFromGAS() {
     const ctrl = new AbortController();
     setTimeout(() => ctrl.abort(), 20000);
     const url = PROXY_URL + '?action=getData&session_token=' + encodeURIComponent(token) + '&t=' + Date.now();
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
     if (!text || text === '{}' || text === 'No URL' || text === 'Blocked') {
@@ -59,7 +87,18 @@ async function _loadFromGAS() {
         updateSyncStatus('local');
         return false;
       }
-      loadDataFromObj(j, true); saveLocal(); _cloudReady = true; updateSyncStatus('ok'); return true;
+      loadDataFromObj(j, true);
+      saveLocal();
+      const current = buildDataObj();
+      _rememberCounts(current);
+      _cloudReady = true;
+      if (typeof getDataGuardAlert === 'function' && getDataGuardAlert()) {
+        toast('Protección activa: se conservaron datos locales frente a una copia remota incompleta', 'err');
+        updateSyncStatus('local');
+      } else {
+        updateSyncStatus('ok');
+      }
+      return true;
     }
     return false;
   } catch (e) {
@@ -69,7 +108,7 @@ async function _loadFromGAS() {
   }
 }
 
-async function _saveToGAS() {
+async function _saveToGAS(options = {}) {
   if (!PROXY_URL) { updateSyncStatus('local'); return false; }
   const token = getSessionToken();
   if (!token) { updateSyncStatus('local'); return false; }
@@ -81,8 +120,18 @@ async function _saveToGAS() {
     console.warn('[cloud] _saveToGAS abortado: D está en estado FALLBACK. No se sobreescribe cloud.');
     return false;
   }
+  const dataObj = buildDataObj();
+  if (!options?.force) {
+    const dropped = _isSuspiciousDrop(dataObj);
+    if (dropped.length) {
+      console.warn('[cloud] _saveToGAS bloqueado por caída simultánea en:', dropped);
+      toast('Sincronización bloqueada para proteger tus datos (' + dropped.join(', ') + ')', 'err');
+      updateSyncStatus('err');
+      return false;
+    }
+  }
   try {
-    const payload = JSON.stringify({ session_token: token, data: JSON.stringify(buildDataObj()) });
+    const payload = JSON.stringify({ session_token: token, data: JSON.stringify(dataObj) });
     const res = await fetch(PROXY_URL, {
       method: 'POST', redirect: 'follow',
       headers: { 'Content-Type': 'text/plain' }, body: payload
@@ -104,6 +153,7 @@ async function _saveToGAS() {
       updateSyncStatus('err');
       return false;
     }
+    _rememberCounts(dataObj);
     toast('Synced', 'ok'); updateSyncStatus('ok'); return true;
   } catch (e) {
     console.warn('[GAS] _saveToGAS:', e.message);
@@ -112,30 +162,30 @@ async function _saveToGAS() {
 }
 
 export async function fetchDataFromCloud() {
-  cloudReading=true; document.dispatchEvent(new Event('sync-state-changed'));
-  try { return await _loadFromGAS(); } finally { cloudReading=false; document.dispatchEvent(new Event('sync-state-changed')); }
+  cloudReading = true; document.dispatchEvent(new Event('sync-state-changed'));
+  try { return await _loadFromGAS(); } finally { cloudReading = false; document.dispatchEvent(new Event('sync-state-changed')); }
 }
 
 let pendingCloudWrites = 0;
 let cloudWriteSequence = 0;
 let unconfirmedCloudChanges = false;
 // Used only by the app updater: never reload across an in-flight/failed save.
-export function getCloudStatus() { return {ready:_cloudReady,loading:cloudReading,saving:pendingCloudWrites>0,pending:unconfirmedCloudChanges}; }
+export function getCloudStatus() { return { ready: _cloudReady, loading: cloudReading, saving: pendingCloudWrites > 0, pending: unconfirmedCloudChanges }; }
 export function hasPendingCloudChanges() { return pendingCloudWrites > 0 || unconfirmedCloudChanges; }
-export async function pushDataToCloud() {
+export async function pushDataToCloud(options = {}) {
   const sequence = ++cloudWriteSequence;
   pendingCloudWrites++;
   unconfirmedCloudChanges = true;
   document.dispatchEvent(new Event('sync-state-changed'));
   try {
-    const ok = await _saveToGAS();
+    const ok = await _saveToGAS(options);
     if (ok && pendingCloudWrites === 1 && sequence === cloudWriteSequence) unconfirmedCloudChanges = false;
     return ok;
   } finally { pendingCloudWrites--; document.dispatchEvent(new Event('sync-state-changed')); }
 }
 
 // Guarda localmente y envia a la nube
-export async function saveAndSync() {
+export async function saveAndSync(options = {}) {
   // GUARD adicional (defensa en profundidad): incluso saveLocal se bloquea
   // si D es FALLBACK y ya hay un db_data poblado en localStorage.
   if (isFallbackState()) {
@@ -143,5 +193,5 @@ export async function saveAndSync() {
     return false;
   }
   saveLocal();
-  return await pushDataToCloud();
+  return await pushDataToCloud(options);
 }
