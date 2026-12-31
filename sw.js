@@ -30,6 +30,9 @@ const ARTWORK_HOSTS=['covers.openlibrary.org','upload.wikimedia.org','thumb.wiki
 
 // Assets precargados en install (shell de la app)
 const PRECACHE_URLS = [
+  new URL('icons/companies/exor.svg', APP_BASE).href,
+  new URL('icons/companies/nomura-corporation.png', APP_BASE).href,
+  new URL('icons/companies/encore-energy.svg', APP_BASE).href,
   new URL('icons/companies/kaspi.svg', APP_BASE).href,
   new URL('new/positions.js', APP_BASE).href,
   new URL('new/closed-trades.js', APP_BASE).href,

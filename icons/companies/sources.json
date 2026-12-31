@@ -1,5 +1,26 @@
 [
   {
+    "name": "Exor N.V.",
+    "website": "https://www.exor.com/",
+    "image": "https://www.exor.com/themes/custom/exor/img/exor_logo.svg",
+    "file": "exor.svg",
+    "reviewed": "2026-12-31"
+  },
+  {
+    "name": "Nomura Corporation",
+    "website": "https://www.nomurasangyo.co.jp/",
+    "image": "https://www.nomurasangyo.co.jp/content/wp-content/uploads/favicon.png",
+    "file": "nomura-corporation.png",
+    "reviewed": "2026-12-31"
+  },
+  {
+    "name": "enCore Energy Corp.",
+    "website": "https://encoreuranium.com/media-kit/",
+    "image": "https://encoreuranium.com/wp-content/uploads/2022/12/encore-logo-white.svg",
+    "file": "encore-energy.svg",
+    "reviewed": "2026-12-31"
+  },
+  {
     "name": "Alpha Metallurgical Resources",
     "website": "https://alphametresources.com/",
     "image": "https://alphametresources.com/icons/icon-96x96.png?v=1c1e778f4a91288b067c269099056bcf",

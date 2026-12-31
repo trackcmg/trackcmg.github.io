@@ -65,7 +65,12 @@ export function seriesProgress(s) {
   }
   let eps=Array(seasons).fill(10), estimated=true;
   const ep=String(s.epsPerSeason||'').trim();
+  const counts=ep.split(/[,/;+]/).map(value=>value.trim());
   if(/^\d+$/.test(ep) && Number(ep)>0) {eps.fill(Number(ep));estimated=false;}
+  else if(counts.length===seasons && counts.every(value=>/^[1-9]\d*$/.test(value))) {
+    eps=counts.map(Number);
+    estimated=false;
+  }
   else {
     const ranges=[...ep.matchAll(/(\d+)\s*\((\d+)-(\d+)\)/g)];
     if(ranges.length) {const covered=new Set();ranges.forEach(([,n,a,b])=>{for(let i=+a;i<=+b && i<=seasons;i++){eps[i-1]=+n;covered.add(i);}});estimated=covered.size!==seasons;}

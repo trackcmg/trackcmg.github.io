@@ -1,5 +1,8 @@
 // Public company identity assets, shared across both layouts. No portfolio data.
 export const COMPANY_LOGOS=[
+  {"id":"exor","name":"Exor N.V.","tickers":["EXO.AS","EXO.MI","EXXRF","EXXRY"],"names":["Exor","Exor NV"],"file":"exor.svg","background":"#011e41","sourceUrl":"https://www.exor.com/themes/custom/exor/img/exor_logo.svg"},
+  {"id":"nomura-corporation","name":"Nomura Corporation","tickers":["7131.T"],"names":["Nomura Sangyo","Nomura Corporation Co Ltd"],"file":"nomura-corporation.png","background":"#ffffff","sourceUrl":"https://www.nomurasangyo.co.jp/"},
+  {"id":"encore-energy","name":"enCore Energy Corp.","tickers":["EU","EU.V"],"names":["enCore Energy","enCore Energy Corp"],"file":"encore-energy.svg","background":"#17252c","sourceUrl":"https://encoreuranium.com/media-kit/"},
   {"id":"kaspi","name":"Kaspi.kz","tickers":["KSPI","KSPI.L","KSPI.IL","KSPI.KZ","KKS.F"],"names":["Kaspi","Kaspi KZ","Kaspi.kz JSC","Joint Stock Company Kaspi.kz","Kaspi.kz Joint Stock Company"],"file":"kaspi.svg","background":"#ffffff","sourceUrl":"https://kaspi.kz/img/Logo.svg"},
   {
     "id": "alpha-metallurgical",
